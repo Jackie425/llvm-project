@@ -271,10 +271,18 @@ struct SimplifyPassThroughCondBranch : public OpRewritePattern<CondBranchOp> {
     if (failed(collapsedTrue) && failed(collapsedFalse))
       return failure();
 
-    // Create a new branch with the collapsed successors.
-    rewriter.replaceOpWithNewOp<CondBranchOp>(
+    // Create a new branch with the collapsed successors. Preserve only
+    // discardable PCOV metadata; replacing the new op's internal segment-size
+    // attrs would corrupt successor operand counts.
+    SmallVector<NamedAttribute> pcovAttrs;
+    for (NamedAttribute attr : condbr->getAttrs())
+      if (attr.getName().getValue().starts_with("pcov."))
+        pcovAttrs.push_back(attr);
+    auto newCondbr = rewriter.replaceOpWithNewOp<CondBranchOp>(
         condbr, condbr.getCondition(), trueDest, trueDestOperands, falseDest,
         falseDestOperands, condbr.getWeights());
+    for (NamedAttribute attr : pcovAttrs)
+      newCondbr->setAttr(attr.getName(), attr.getValue());
     return success();
   }
 };
